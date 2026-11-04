@@ -69,6 +69,24 @@ async def test_approved_ungranted_bash_runs_once(tmp_path):
     assert replay.get("blocked") is True, replay
 
 
+async def test_approved_ungranted_bash_runs_inside_bound_chat_authority(tmp_path):
+    # In a chat, stream_agent_loop has already bound the request authority, so
+    # execute_tool_block re-binds a restricted copy of the same request. That
+    # re-bind must not count as a delegation, or the producer refuses the
+    # claimed approval: "Producer operation has no request admission or exact
+    # claim" (#6766).
+    from src.agent_runtime.authority import bind_request_authority
+    authority = _authority(tmp_path, "get_workspace")
+    _, exact = _approve(authority, "bash", "printf nested-approved-run")
+
+    with bind_request_authority(authority):
+        description, result = await _dispatch(authority, "bash", "printf nested-approved-run", exact)
+
+    assert result.get("failure_kind") != "resource_identity_denied", result
+    assert result.get("exit_code") == 0, result
+    assert "nested-approved-run" in str(result.get("output", "")) + description
+
+
 async def test_inherited_authority_still_cannot_widen_to_ungranted_bash(tmp_path):
     # A child (inherited) authority may only narrow its parent, so an approval
     # it proposes for an ungranted launch must stay unsealed and unrunnable.
