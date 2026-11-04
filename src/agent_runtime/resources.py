@@ -19,6 +19,11 @@ from src.path_confinement import canonical_root, confine
 if TYPE_CHECKING:
     from src.process_lifecycle import ProcessIdentity
 
+# Virtual path the model may use for "the active workspace root". In Docker
+# the host folder is also *mounted* here, so real workspace paths can start
+# with it too.
+WORKSPACE_ALIAS = "/workspace"
+
 
 def _text(value, label, *, optional=False):
     if (not isinstance(value, str) or (not value and not optional)
@@ -388,10 +393,18 @@ class FilesystemResource:
             raise ValueError("Resource path must be a string")
         value = selector.strip()
         if root.scope is FilesystemScope.WORKSPACE:
-            if value == "/workspace":
+            alias = WORKSPACE_ALIAS
+            # A root that itself lives under the alias (Docker mounts the
+            # host workspace at /workspace) is addressed by its real path;
+            # rewriting that as an alias would double the prefix, e.g.
+            # /workspace/app -> /workspace/app/app.
+            inside_root = value == root.path or value.startswith(root.path.rstrip("/") + "/")
+            if inside_root:
+                pass
+            elif value == alias:
                 value = root.path
-            elif value.startswith("/workspace/"):
-                value = os.path.join(root.path, value[len("/workspace/"):])
+            elif value.startswith(alias + "/"):
+                value = os.path.join(root.path, value[len(alias) + 1:])
         path = confine(root.path, value)
         if _is_sensitive_path(path) or _control_plane_path(path):
             raise ValueError("Resource path is sensitive")
