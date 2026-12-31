@@ -18,6 +18,7 @@ import pytest
 from src.agent_runtime import resources
 from src.agent_runtime.authority import OperationGrant, RequestAuthority
 from src.agent_runtime.process_resources import intersect_launch_scopes
+from src.agent_runtime.resource_binding import _resolve as resolve_binding
 from src.agent_runtime.resources import (
     FilesystemResource, FilesystemRoot, NativeBackendResource, ProcessLaunchScope,
 )
@@ -80,3 +81,13 @@ def test_unresolvable_child_launch_root_is_dropped_not_raised(tmp_path, monkeypa
     monkeypatch.setattr(ProcessLaunchScope, "validate", lambda self: None)
     monkeypatch.setattr(FilesystemResource, "resolve", classmethod(unresolved))
     assert intersect_launch_scopes(parent.launch_scopes, child.launch_scopes) == ()
+
+
+def test_resource_binding_does_not_double_prefix_for_real_path_under_alias(mounted):
+    alias, workspace = mounted
+    root = FilesystemRoot.seal(str(workspace), owner="alice")
+    real_file = str(workspace / "a.txt")
+    assert resolve_binding((root,), real_file, workspace=str(workspace), allow_missing=False).path == real_file
+    assert resolve_binding((root,), str(workspace), workspace=str(workspace), allow_missing=False).path == str(workspace)
+    assert resolve_binding((root,), str(alias) + "/a.txt", workspace=str(workspace), allow_missing=False).path == real_file
+    assert resolve_binding((root,), str(alias), workspace=str(workspace), allow_missing=False).path == str(workspace)

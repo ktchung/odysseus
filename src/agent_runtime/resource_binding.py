@@ -14,6 +14,7 @@ from pathlib import Path, PureWindowsPath
 import stat
 from urllib.parse import unquote, urlsplit
 
+from src.agent_runtime import resources
 from src.agent_runtime.authority import ExactOperation
 from src.agent_runtime.resources import FileObjectIdentity, FilesystemResource, FilesystemRoot, ResourceIdentityError
 from src.path_confinement import canonical_root, confine
@@ -261,13 +262,18 @@ def _resolve(roots, selector, *, workspace, allow_missing):
     if not isinstance(selector, str) or not selector.strip():
         raise ValueError("Resource path is required and must be a string")
     value = selector.strip()
+    alias = resources.WORKSPACE_ALIAS
     # The virtual alias belongs to the request workspace, even when a child
-    # narrows its root to a subdirectory of that workspace.
-    if value == "/workspace" or value.startswith("/workspace/"):
+    # narrows its root to a subdirectory of that workspace. A workspace that
+    # itself lives under the alias (e.g. /workspace/app in Docker) is already
+    # addressed by its real path; rewriting it would double the prefix.
+    if value == alias or value.startswith(alias + "/"):
         if not workspace:
             raise ValueError("Workspace alias has no server-owned workspace")
         base = canonical_root(workspace)
-        value = base if value == "/workspace" else os.path.join(base, value[len("/workspace/"):])
+        inside_workspace = value == base or value.startswith(base.rstrip("/") + "/")
+        if not inside_workspace:
+            value = base if value == alias else os.path.join(base, value[len(alias) + 1:])
     elif not os.path.isabs(os.path.expanduser(value)):
         if workspace:
             value = os.path.join(canonical_root(workspace), value)
