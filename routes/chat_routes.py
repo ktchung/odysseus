@@ -2879,7 +2879,7 @@ def setup_chat_routes(
         if not (getattr(sess, "endpoint_url", "") or "").strip():
             raise HTTPException(400, "Selected model endpoint is not configured")
 
-        resolve_session_auth(sess, session, owner=owner)
+        runtime_url = resolve_session_auth(sess, session, owner=owner) or sess.endpoint_url
 
         # Same allowed_models + daily-cap gate as chat_stream (mirror so the
         # non-streaming path can't be used to bypass).
@@ -2903,6 +2903,7 @@ def setup_chat_routes(
         # Build shared context (preset, preprocess, preface, compact)
         ctx = await build_chat_context(
             sess, request, chat_handler, chat_processor,
+            runtime_endpoint_url=runtime_url,
             message=message,
             session_id=session,
             preset_id=preset_id,
@@ -2937,14 +2938,14 @@ def setup_chat_routes(
                 logger.error(f"Research failed: {e}")
 
         foreground_candidates = build_foreground_model_candidates(
-            sess.endpoint_url,
+            runtime_url,
             sess.model,
             sess.headers,
             owner=owner,
             policy=foreground_policy,
         )
         route_descriptors = build_foreground_route_descriptors(
-            sess.endpoint_url,
+            runtime_url,
             sess.model,
             sess.headers,
             owner=owner,
@@ -3795,7 +3796,7 @@ def setup_chat_routes(
         _enforce_chat_privileges(request, sess)
 
         # Ensure session has auth headers
-        resolve_session_auth(sess, session, owner=effective_user(request))
+        runtime_url = resolve_session_auth(sess, session, owner=effective_user(request)) or sess.endpoint_url
 
         # Check for research_pending BEFORE mode persist overwrites it
         # An approval response resumes the sealed agent action.  Do not let
@@ -3866,13 +3867,14 @@ def setup_chat_routes(
         if _compact_preview_turn:
             from src.agent_runtime.context_resolution import resolve_effective_context
             _compact_context_resolution = await resolve_effective_context(
-                sess.endpoint_url, sess.model, headers=sess.headers,
+                runtime_url, sess.model, headers=sess.headers,
                 client_runtime_context=client_runtime_context,
             )
 
         # Build shared context (stream path uses enhanced_message for context preface)
         ctx = await build_chat_context(
             sess, request, chat_handler, chat_processor,
+            runtime_endpoint_url=runtime_url,
             message=message,
             session_id=session,
             selected_notes_context=selected_notes_context,
@@ -5065,14 +5067,14 @@ def setup_chat_routes(
             # policy. Strict mode is the default; legacy values are unrelated.
             _foreground_policy = foreground_policy
             _foreground_candidates = build_foreground_model_candidates(
-                sess.endpoint_url,
+                runtime_url,
                 sess.model,
                 sess.headers,
                 owner=_user,
                 policy=_foreground_policy,
             )
             _foreground_route_descriptors = build_foreground_route_descriptors(
-                sess.endpoint_url,
+                runtime_url,
                 sess.model,
                 sess.headers,
                 owner=_user,
@@ -5720,11 +5722,11 @@ def setup_chat_routes(
 
                     _agent_stream = _stream_agent_with_execution_bridge(
                         _external_execution_bridge(client_runtime_context),
-                        sess.endpoint_url,
+                        runtime_url,
                         sess.model,
                         messages,
                         headers=sess.headers,
-                        temperature=(temperature_override if temperature_override is not None else resolve_temperature(sess.endpoint_url, sess.model, None)),
+                        temperature=(temperature_override if temperature_override is not None else resolve_temperature(runtime_url, sess.model, None)),
                         max_tokens=_max_tokens,
                         prompt_type=preset_id,
                         max_tool_calls=_tool_budget,

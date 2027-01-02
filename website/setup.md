@@ -124,6 +124,35 @@ expose this port directly to the public internet. To build a clickable app wrapp
 ./build-macos-app.sh
 ```
 
+#### Ajax on the Mac with Odysseus in Colima
+
+On Apple Silicon, install Colima, Docker Compose, Git and native Python 3.
+Download Ajax MLX 4-bit through Cookbook first. Stop the native Odysseus
+app before sharing its data directory with Compose.
+
+```bash
+./start-macos-hybrid.sh
+```
+
+The launcher starts the default Colima profile if needed and builds
+`odysseus:macos-hybrid` on first use. Pass `--build` after changing app code.
+Set `ODYSSEUS_HOST_AJAX_MODEL=pewdsiepie/Ajax-9B-MLX-8bit` in your shell
+to choose the downloaded 8-bit version. The model and router listen on
+Mac loopback ports 8000 and 8765. Existing matching services are reused.
+Ctrl+C stops services started by the launcher and leaves Colima running.
+With both host servers already running, `--detach` leaves Compose up.
+
+Run `./stop-macos-hybrid.sh` to stop Odysseus, ChromaDB, SearXNG, ntfy
+and both local Ajax servers, including matching servers started separately.
+Colima stays running. Use `--keep-support` to leave ChromaDB, SearXNG and
+ntfy running or `--dry-run` to preview the targets.
+
+Use the existing single-model Ajax endpoint or add
+`http://host.docker.internal:8000/v1` under local model endpoints. The
+launcher maps a matching keyless native localhost endpoint at runtime.
+Only mount folders you want available to Docker. The workspace selector
+scopes file tools within the mounted directories.
+
 <details>
 <summary>Cookbook, GPU, Ollama, and troubleshooting notes</summary>
 
