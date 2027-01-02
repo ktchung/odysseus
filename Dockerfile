@@ -48,6 +48,7 @@ FROM brotli-base
 # basic network inspection toolkit expected by local LAN/debugging tasks.
 # gosu lets the entrypoint drop privileges cleanly so signals still reach
 # uvicorn directly (no extra shell layer like `su`/`sudo` would add).
+# Prefer bubblewrap where user namespaces work. Other hosts can use Landlock.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     cmake \
@@ -68,6 +69,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     dnsutils \
     nmap \
     gosu \
+    bubblewrap \
     libgl1 \
     libglib2.0-0t64 \
     libxcb1 \
