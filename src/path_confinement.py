@@ -63,6 +63,7 @@ __all__ = [
     "canonical_root",
     "confine",
     "is_inside",
+    "expand_workspace_alias",
 ]
 
 
@@ -199,3 +200,17 @@ def confine(root, candidate, *, allow_root: bool = True) -> str:
     if not resolved.startswith(prefix):
         raise PathEscape(base, candidate)
     return resolved
+
+
+def expand_workspace_alias(workspace, value):
+    """Expand a selector once, preserving real paths under a nested mount."""
+    from src.constants import WORKSPACE_MOUNT
+
+    if value != WORKSPACE_MOUNT and not value.startswith(WORKSPACE_MOUNT + "/"):
+        return value
+    if not workspace:
+        raise ValueError("Workspace alias has no server-owned workspace")
+    base = canonical_root(workspace)
+    if value == base or value.startswith(base.rstrip("/") + "/"):
+        return value
+    return base if value == WORKSPACE_MOUNT else os.path.join(base, value[len(WORKSPACE_MOUNT) + 1:])

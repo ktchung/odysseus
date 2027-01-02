@@ -91,7 +91,7 @@ def test_active_binding_confines_shared_resolvers(ws):
     token = _active_workspace.set(ws)
     try:
         assert get_active_workspace() == ws
-        assert agent_cwd() == ws
+        assert agent_cwd() == os.path.realpath(ws)
         assert _resolve_tool_path("a.txt") == os.path.realpath(os.path.join(ws, "a.txt"))
         with pytest.raises(ValueError):          # normally-allowed root, now outside ws
             _resolve_tool_path("/tmp/whatever.txt")
@@ -102,7 +102,7 @@ def test_active_binding_confines_shared_resolvers(ws):
 
 def test_no_binding_uses_default_roots():
     assert get_active_workspace() is None
-    assert agent_cwd() == _AGENT_WORKDIR
+    assert agent_cwd() == os.path.realpath(_AGENT_WORKDIR)
     with pytest.raises(ValueError):
         _resolve_tool_path("/etc/hosts")
 
@@ -315,6 +315,10 @@ async def test_python_virtual_workspace_path_works_for_tmp_workspace(ws, admin):
 async def test_get_workspace_tool(ws, admin):
     _, r = await execute_tool_block(_block("get_workspace", ""), owner="a", workspace=ws)
     assert r["exit_code"] == 0 and r["output"].splitlines()[0] == "/workspace"
+    assert "file-tool alias" in r["output"]
+    assert "relative paths" in r["output"]
+    assert "pwd" in r["output"] and "symlink" in r["output"]
+    assert "does not guarantee shell isolation" in r["output"]
     assert ws not in r["output"]
     _, r = await execute_tool_block(_block("get_workspace", ""), owner="a")  # none active
     assert r["exit_code"] == 0 and "No workspace" in r["output"]

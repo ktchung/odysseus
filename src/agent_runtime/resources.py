@@ -14,7 +14,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from src.agent_runtime.path_policy import _is_sensitive_path
-from src.path_confinement import canonical_root, confine
+from src.path_confinement import canonical_root, confine, expand_workspace_alias
 
 if TYPE_CHECKING:
     from src.process_lifecycle import ProcessIdentity
@@ -386,17 +386,18 @@ class FilesystemResource:
 
     @classmethod
     def resolve(cls, root, selector, *, allow_missing=False):
-        root.validate()
-        # Only this server-owned workspace root supplies the virtual alias.
         if not isinstance(selector, str):
             raise ValueError("Resource path must be a string")
         value = selector.strip()
         if root.scope is FilesystemScope.WORKSPACE:
-            if value == "/workspace":
-                value = root.path
-            elif value.startswith("/workspace/"):
-                value = os.path.join(root.path, value[len("/workspace/"):])
-        path = confine(root.path, value)
+            value = expand_workspace_alias(root.path, value)
+        return cls.observe_path(root, value, allow_missing=allow_missing)
+
+    @classmethod
+    def observe_path(cls, root, path, *, allow_missing=False):
+        """Check a filesystem path without expanding a workspace alias a second time."""
+        root.validate()
+        path = confine(root.path, path)
         if _is_sensitive_path(path) or _control_plane_path(path):
             raise ValueError("Resource path is sensitive")
         ancestors = [PathObservation(root.path, root.identity)]
@@ -421,7 +422,7 @@ class FilesystemResource:
 
     def validate(self):
         try:
-            if self.resolve(self.root, self.path, allow_missing=self.identity is None) != self:
+            if self.observe_path(self.root, self.path, allow_missing=self.identity is None) != self:
                 raise ResourceIdentityError("Filesystem resource identity changed")
         except (ValueError, OSError, RuntimeError) as error:
             raise ResourceIdentityError("Filesystem resource identity changed or is unresolved") from error

@@ -728,3 +728,30 @@ def test_nonfilesystem_identities_are_inert_and_distinguish_producers_from_pages
         ExternalResource("mcp", "endpoint", "server", "tool", "connection", external=False)
     with pytest.raises(ValueError):
         ProcessResource("native:containment", "alice", "request", "thread", ProcessIdentity(123, ""), "leader", containment_id="receipt")
+
+
+def test_nested_workspace_mount_preserves_launch_and_file_identity(tmp_path, monkeypatch):
+    mount = tmp_path.resolve() / "workspace"
+    project = mount / "project"
+    project.mkdir(parents=True)
+    monkeypatch.setattr("src.constants.WORKSPACE_MOUNT", str(mount))
+    grant = authority(project, "bash", "read_file", "ls", "write_file")
+    assert grant.launch_scopes
+    assert grant.intersect(grant).launch_scopes == grant.launch_scopes
+
+    note = project / "note.txt"
+    note.write_text("fixture")
+    (project / "project").mkdir()
+    (project / "project" / "note.txt").write_text("different fixture")
+    for selector in ("note.txt", str(mount / "note.txt"), str(note)):
+        bound = resolve(grant, "read_file", selector)
+        bound.validate()
+        assert bound.bindings[0].resource.path == str(note)
+    listing = resolve(grant, "ls", ".")
+    assert listing.resolve_path(str(note)) == str(note)
+    write = resolve(grant, "write_file", json.dumps({"path": "new.txt", "content": "test"}))
+    write.validate()
+    assert write.bindings[0].resource.path == str(project / "new.txt")
+    (mount / "outside.txt").write_text("outside")
+    with pytest.raises(ValueError):
+        resolve(grant, "read_file", str(mount / "../outside.txt"))

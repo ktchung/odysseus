@@ -222,7 +222,10 @@ def intersect_launch_scopes(parent, child):
                     or (left.network == "none" and right.network != "none")):
                 continue
             if Path(right.root.path).is_relative_to(left.root.path):
-                observation = FilesystemResource.resolve(left.root, right.root.path)
+                try:
+                    observation = FilesystemResource.observe_path(left.root, right.root.path)
+                except (ValueError, OSError):
+                    continue
                 if observation.identity == right.root.identity:
                     narrowed.append(right)
     return tuple(dict.fromkeys(narrowed))
