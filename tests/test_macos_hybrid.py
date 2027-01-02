@@ -58,3 +58,70 @@ def test_detach_cannot_orphan_a_new_server(monkeypatch):
     with pytest.raises(RuntimeError, match="--detach"), ExitStack() as stack:
         hybrid.serve(stack, 8000, "Ajax", [], reuse_only=True)
     spawn.assert_not_called()
+
+
+@pytest.mark.parametrize("quit_at", ["model", "compose", "ready"])
+def test_dock_cleanup_and_readiness(monkeypatch, tmp_path, quit_at):
+    import io
+    from argparse import Namespace
+
+    status = io.StringIO()
+    config = {"services": {"odysseus": {"ports": [{"target": 7000, "published": "7123"}]},
+                           "chromadb": {}, "ntfy": {}}}
+
+    def output(*command):
+        if "config" in command:
+            return hybrid.json.dumps(config)
+        if "images" in command:
+            return "fixture"
+        return "ntfy" if "--services" in command else ""
+
+    def wait(seconds):
+        if seconds:
+            raise hybrid.DockClosed
+
+    def start(command, wait):
+        if quit_at == "compose":
+            raise hybrid.DockClosed
+
+    monkeypatch.setattr(hybrid, "ROOT", tmp_path)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(hybrid.os, "environ", {})
+    monkeypatch.setattr(hybrid.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(hybrid.platform, "machine", lambda: "arm64")
+    monkeypatch.setattr(hybrid, "snapshot", lambda model: tmp_path)
+    monkeypatch.setattr(hybrid, "output", output)
+    monkeypatch.setattr(hybrid, "start_command", start)
+    monkeypatch.setattr(hybrid, "listening", lambda port: port == 8765)
+    monkeypatch.setattr(hybrid, "ready", lambda port, model: quit_at != "model")
+    monkeypatch.setattr(hybrid, "fetch", lambda *args: {"status": "healthy"})
+    monkeypatch.setattr(hybrid, "check_network", lambda model: None)
+    monkeypatch.setattr(hybrid.webbrowser, "open", lambda url: pytest.fail("Unexpected browser"))
+    monkeypatch.setattr(hybrid.subprocess, "call", Mock(return_value=0))
+    child = Mock()
+    child.poll.return_value = None
+    monkeypatch.setattr(hybrid.subprocess, "Popen", Mock(return_value=child))
+    stop = Mock()
+    monkeypatch.setattr(hybrid, "stop_child", stop)
+    run = Mock()
+    monkeypatch.setattr(hybrid.subprocess, "run", run)
+    with pytest.raises(hybrid.DockClosed):
+        hybrid.launch(Namespace(build=False, detach=False, no_open=True), wait, status)
+    stop.assert_called_once_with(child)
+    assert status.getvalue() == ("READY http://127.0.0.1:7123\n" if quit_at == "ready" else "")
+    expected = {"model": [], "compose": ["chromadb"], "ready": ["odysseus", "chromadb"]}
+    assert [call.args[0] for call in run.call_args_list] == [
+        [*hybrid.COMPOSE, "stop", name] for name in expected[quit_at]
+    ]
+
+
+def test_dock_pipe_closure_ends_wait(monkeypatch):
+    import os
+
+    read, write = os.pipe()
+    with os.fdopen(read) as control:
+        monkeypatch.setattr(hybrid.sys, "stdin", control)
+        with os.fdopen(write, "w"):
+            hybrid.dock_wait(0)
+        with pytest.raises(hybrid.DockClosed):
+            hybrid.dock_wait(0)

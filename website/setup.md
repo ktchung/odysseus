@@ -147,6 +147,20 @@ and both local Ajax servers, including matching servers started separately.
 Colima stays running. Use `--keep-support` to leave ChromaDB, SearXNG and
 ntfy running or `--dry-run` to preview the targets.
 
+**Dock app.** On Apple Silicon with macOS 12 or newer and the Xcode Command
+Line Tools, run `./build-macos-app.sh --hybrid`. Drag
+`dist/hybrid/Odysseus.app` to the Dock. Keep the checkout in place and
+rebuild the launcher if you move it. The bundle records its checkout path
+and is for local use only.
+
+Click the icon to start the stack. The spinner stays visible until the
+web app and both Ajax endpoints are ready. The first launch at each new Git
+revision builds the Docker image, which can take several minutes. Close the
+window with ⌘W and click the icon to reopen it. Use ⌘Q or Dock → Quit to
+stop the services the app started. Colima and previously running support
+or model servers stay running. Stop any separate Odysseus instance before
+launching. For startup errors, see `~/Library/Logs/Odysseus/Hybrid.log`.
+
 Use the existing single-model Ajax endpoint or add
 `http://host.docker.internal:8000/v1` under local model endpoints. The
 launcher maps a matching keyless native localhost endpoint at runtime.
