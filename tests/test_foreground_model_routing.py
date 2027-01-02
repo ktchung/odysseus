@@ -146,6 +146,7 @@ def _chat_stream_endpoint(
     capture_context=False,
     endpoint_url="https://selected.example/v1",
     session_model="selected-model",
+    session_headers=None,
     session_history=(),
     session_incognito=False,
     attachment_meta=(),
@@ -158,7 +159,7 @@ def _chat_stream_endpoint(
         id="session-1", owner="alice",
         endpoint_url=endpoint_url,
         model=session_model,
-        headers={"Authorization": "Bearer selected"},
+        headers={"Authorization": "Bearer selected"} if session_headers is None else session_headers,
         name="test",
         history=list(session_history),
         is_incognito=session_incognito,
@@ -2605,3 +2606,38 @@ async def test_ajax_greeting_tool_policy(monkeypatch, message, blocked):
     assert captured["tool_policy"].block_all_tool_calls is blocked
     if blocked:
         assert not captured["contract"].offered
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["agent", "chat"])
+async def test_hybrid_session_uses_runtime_url_without_changing_binding(monkeypatch, mode):
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+
+    model = "Ajax" if mode == "agent" else "fixture-model"
+    engine = create_engine("sqlite:///:memory:")
+    database.Base.metadata.create_all(engine)
+    factory = sessionmaker(bind=engine)
+    base = "http://localhost:8000/v1"
+    saved = base + "/chat/completions"
+    with factory() as db:
+        db.add(database.ModelEndpoint(id="local", name="fixture", owner="alice",
+            base_url=base, cached_models=json.dumps([model]), is_enabled=True))
+        db.add(database.Session(id="session-1", name="fixture", owner="alice",
+            endpoint_url=saved, model=model, headers={}))
+        db.commit()
+    captured = {}
+    endpoint = _chat_stream_endpoint(monkeypatch, mode, captured,
+        endpoint_url=saved, session_model=model, session_headers={})
+    monkeypatch.setenv("ODYSSEUS_HOST_AJAX_MODEL", model)
+    monkeypatch.setattr(endpoint_resolver, "_running_in_container", lambda: True)
+    monkeypatch.setattr(chat_helpers, "SessionLocal", factory)
+    monkeypatch.setattr(chat_routes, "resolve_session_auth", chat_helpers.resolve_session_auth)
+    response = await endpoint(_RouteRequest(mode))
+    async for _ in response.body_iterator:
+        pass
+    primary = captured["agent"]["primary"] if mode == "agent" else captured["chat"][0]
+    assert primary == ("http://host.docker.internal:8000/v1/chat/completions", model, {})
+    with factory() as db:
+        assert db.get(database.Session, "session-1").endpoint_url == saved
+    engine.dispose()

@@ -65,3 +65,23 @@ class TestEnabledModels:
         if not configured:
             configured = _first_chat_model(_endpoint_enabled_models(ep))
         assert configured == "openai/gpt-oss-120b"
+
+
+def test_hybrid_ajax_endpoint_is_scoped(monkeypatch):
+    from src import endpoint_resolver as resolver
+
+    ep = _Ep(["Ajax"])
+    ep.base_url = "http://localhost:8000/v1"
+    monkeypatch.setattr(resolver, "_running_in_container", lambda: True)
+    monkeypatch.delenv("ODYSSEUS_HOST_AJAX_MODEL", raising=False)
+    assert resolver.resolve_endpoint_runtime(ep) == (ep.base_url, None)
+    monkeypatch.setenv("ODYSSEUS_HOST_AJAX_MODEL", "Ajax")
+    assert resolver.resolve_endpoint_runtime(ep) == ("http://host.docker.internal:8000/v1", None)
+    ep.api_key = "synthetic"
+    assert resolver.resolve_endpoint_runtime(ep) == (ep.base_url, "synthetic")
+    ep.api_key = None
+    ep.cached_models = json.dumps(["Other"])
+    assert resolver.resolve_endpoint_runtime(ep) == (ep.base_url, None)
+    ep.cached_models = json.dumps(["Ajax"])
+    monkeypatch.setattr(resolver, "_running_in_container", lambda: False)
+    assert resolver.resolve_endpoint_runtime(ep) == (ep.base_url, None)

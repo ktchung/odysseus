@@ -1008,7 +1008,7 @@ def _has_auth_keys(headers) -> bool:
 
 
 def resolve_session_auth(sess, session_id: str, owner: Optional[str] = None):
-    """Ensure session has auth headers — resolve from endpoint DB if missing."""
+    """Resolve session credentials and return any request-only chat URL override."""
     owner = owner or getattr(sess, "owner", None)
     try:
         from src.chatgpt_subscription import is_chatgpt_subscription_base
@@ -1023,7 +1023,7 @@ def resolve_session_auth(sess, session_id: str, owner: Optional[str] = None):
         sess.headers = {}
 
     try:
-        from src.endpoint_resolver import build_headers, resolve_endpoint_runtime
+        from src.endpoint_resolver import build_chat_url, build_headers, resolve_endpoint_runtime
         db = SessionLocal()
         try:
             stored_q = db.query(DBSession).filter(DBSession.id == session_id)
@@ -1056,6 +1056,12 @@ def resolve_session_auth(sess, session_id: str, owner: Optional[str] = None):
             except Exception as e:
                 logger.warning("Failed to resolve provider auth for session %s: %s", session_id, type(e).__name__)
                 return
+            # Keep the registered URL for session identity, even when a keyless
+            # hybrid endpoint needs a different network address for this turn.
+            if (not api_key and not sess.headers and not getattr(ep, "provider_auth_id", None)
+                    and base != normalize_base(ep.base_url)
+                    and getattr(sess, "model", "") == os.getenv("ODYSSEUS_HOST_AJAX_MODEL")):
+                return build_chat_url(base)
             if not api_key:
                 # No usable key (e.g. ChatGPT Subscription needs re-auth).
                 return
@@ -1226,6 +1232,7 @@ async def build_chat_context(
     interaction_mode: str | None = None,
     auto_escalated: bool = False,
     context_resolution=None,
+    runtime_endpoint_url: str | None = None,
 ) -> ChatContext:
     """Build the full context (preface + messages) for an LLM call.
 
@@ -1424,10 +1431,11 @@ async def build_chat_context(
         preprocessed.text_for_context, preprocessed.youtube_transcripts
     ))
 
+    endpoint_url = runtime_endpoint_url or sess.endpoint_url
     # Normalize model ID. Prefer cached endpoint models so group chat does not
     # re-hit slow local /models endpoints on every participant turn.
     norm = _normalize_model_id_from_cache(sess) or normalize_model_id(
-        sess.endpoint_url,
+        endpoint_url,
         sess.model,
         owner=getattr(sess, "owner", None),
     )
@@ -1454,12 +1462,12 @@ async def build_chat_context(
     if defer_context_shaping:
         context_length = (
             prepared_window.get("context_length")
-            or await asyncio.to_thread(get_context_length, sess.endpoint_url, sess.model)
+            or await asyncio.to_thread(get_context_length, endpoint_url, sess.model)
         )
         was_compacted = False
     else:
         messages, context_length, was_compacted = await maybe_compact(
-            sess, sess.endpoint_url, sess.model, messages, sess.headers, owner=user,
+            sess, endpoint_url, sess.model, messages, sess.headers, owner=user,
             **prepared_window,
         )
     _before_trim_messages = len(messages)

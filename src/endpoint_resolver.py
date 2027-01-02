@@ -196,6 +196,13 @@ def resolve_endpoint_runtime(ep, owner: Optional[str] = None) -> Tuple[str, Opti
     )
     api_key = getattr(ep, "api_key", None)
     auth_id = getattr(ep, "provider_auth_id", None)
+    # A native Cookbook endpoint can survive a switch to the hybrid launcher.
+    host_model = os.getenv("ODYSSEUS_HOST_AJAX_MODEL")
+    if (host_model and not api_key and not auth_id
+            and base in {"http://localhost:8000/v1", "http://127.0.0.1:8000/v1"}
+            and _endpoint_enabled_models(ep) == [host_model]
+            and _running_in_container()):
+        base = "http://host.docker.internal:8000/v1"
     if auth_id:
         from src.chatgpt_subscription import resolve_runtime_credentials
 
