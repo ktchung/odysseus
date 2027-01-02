@@ -2,6 +2,7 @@
 # Build a downloadable macOS launcher app + .dmg for Odysseus.
 #
 #   ./build-macos-app.sh
+#   ./build-macos-app.sh --hybrid   # local Apple Silicon Dock app only
 #
 # Produces:
 #   dist/Odysseus.app   — double-click: starts the local server (using this
@@ -18,11 +19,15 @@ APP_NAME="Odysseus"
 INSTALL_DIR="$REPO_DIR"
 PORT="${ODYSSEUS_PORT:-7860}"
 DIST="$REPO_DIR/dist"
+if [ "${1:-}" = "--hybrid" ]; then
+  DIST="$DIST/hybrid"
+  export CLANG_MODULE_CACHE_PATH="$DIST/ModuleCache"
+fi
 APP="$DIST/$APP_NAME.app"
 
 echo "Building $APP_NAME.app"
 echo "  install dir: $INSTALL_DIR"
-echo "  port:        $PORT"
+if [ "${1:-}" != "--hybrid" ]; then echo "  port:        $PORT"; fi
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -67,6 +72,21 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+
+if [ "${1:-}" = "--hybrid" ]; then
+  INFO="$APP/Contents/Info.plist"
+  plutil -replace CFBundleIdentifier -string com.odysseus.hybrid "$INFO"
+  plutil -replace LSMinimumSystemVersion -string 12.0 "$INFO"
+  plutil -insert OdysseusRoot -string "$REPO_DIR" "$INFO"
+  plutil -insert NSMicrophoneUsageDescription -string "Use the microphone for voice input in Odysseus." "$INFO"
+  plutil -insert NSCameraUsageDescription -string "Use the camera when sharing video in Odysseus." "$INFO"
+  swiftc -target arm64-apple-macosx12.0 -O -module-cache-path "$CLANG_MODULE_CACHE_PATH" \
+    "$REPO_DIR/swift/HybridLauncher.swift" -o "$APP/Contents/MacOS/$APP_NAME"
+  codesign --force --sign - "$APP"
+  codesign --verify --strict "$APP"
+  echo "Built $APP"
+  exit 0
+fi
 
 # ── Launcher executable (placeholders filled below) ──
 cat > "$APP/Contents/MacOS/$APP_NAME.tmpl" <<'LAUNCHER'
