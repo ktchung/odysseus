@@ -47,9 +47,8 @@ from src.constants import (
     MAX_DIFF_LINES,
     MAX_OUTPUT_CHARS,
     MAX_READ_CHARS,
-    WORKSPACE_MOUNT,
 )
-from src.path_confinement import canonical_root, confine, is_inside
+from src.path_confinement import canonical_root, confine, expand_workspace_alias, is_inside
 from src.tool_utils import _truncate, clip_middle, get_mcp_manager
 from src.tool_types import ToolBlock
 from src.agent_runtime.resource_binding import (
@@ -1160,13 +1159,7 @@ def _resolve_tool_path_in_workspace(workspace: str, raw_path: str) -> str:
         raise ValueError("path is required")
     base = canonical_root(workspace)
     expanded = os.path.expanduser(str(raw_path).strip())
-    # `/workspace` is the stable user-facing agent root in tasks and docs.
-    # Native/manual installs may bind the request to another physical folder;
-    # resolve the alias inside that active workspace rather than rejecting it.
-    if expanded == WORKSPACE_MOUNT:
-        expanded = base
-    elif expanded.startswith(WORKSPACE_MOUNT + "/"):
-        expanded = os.path.join(base, expanded.removeprefix(WORKSPACE_MOUNT + "/"))
+    expanded = expand_workspace_alias(base, expanded)
     try:
         resolved = confine(base, expanded)
     except (ValueError, OSError):

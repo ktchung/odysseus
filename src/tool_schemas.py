@@ -673,7 +673,7 @@ FUNCTION_TOOL_SCHEMAS = [
         "type": "function",
         "function": {
             "name": "get_workspace",
-            "description": "Look up the workspace root when unknown. If already attached, use relative file paths directly. Filesystem policy applies.",
+            "description": "Look up the workspace root when unknown. /workspace is a file-tool alias. Prefer relative paths even if shell pwd differs. Filesystem policy applies.",
             "parameters": qualified_native_capability("get_workspace").argument_schema
         }
     },

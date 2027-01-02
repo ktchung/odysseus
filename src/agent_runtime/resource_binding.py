@@ -19,7 +19,7 @@ from urllib.parse import unquote, urlsplit
 from src.agent_runtime.authority import ExactOperation
 from src.agent_runtime.identity import _is_link_info, _raw_path_has_link
 from src.agent_runtime.resources import FileObjectIdentity, FilesystemResource, FilesystemRoot, ResourceIdentityError
-from src.path_confinement import canonical_root, confine
+from src.path_confinement import canonical_root, confine, expand_workspace_alias
 
 
 NATIVE_FILESYSTEM_TOOLS = frozenset({
@@ -266,7 +266,7 @@ class BoundFilesystemOperation:
                     resource.validate()
                     try:
                         path = confine(resource.path, value)
-                        return FilesystemResource.resolve(resource.root, path).path
+                        return FilesystemResource.observe_path(resource.root, path).path
                     except (ValueError, OSError, RuntimeError):
                         continue
         raise ValueError("Path is not declared by the resource-bound operation")
@@ -390,7 +390,7 @@ class BoundFilesystemOperation:
                     _remove_stage(parent, stage, info)
                     stage = None
                 parent.sync()
-                published = FilesystemResource.resolve(resource.root, resource.path)
+                published = FilesystemResource.observe_path(resource.root, resource.path)
                 if (published.path != resource.path or published.identity !=
                         FileObjectIdentity(info.st_dev, info.st_ino, "file")):
                     raise ResourceIdentityError("Published file is not visible at the sealed target")
@@ -417,12 +417,8 @@ def _resolve(roots, selector, *, workspace, allow_missing):
     value = selector.strip()
     # The virtual alias belongs to the request workspace, even when a child
     # narrows its root to a subdirectory of that workspace.
-    if value == "/workspace" or value.startswith("/workspace/"):
-        if not workspace:
-            raise ValueError("Workspace alias has no server-owned workspace")
-        base = canonical_root(workspace)
-        value = base if value == "/workspace" else os.path.join(base, value[len("/workspace/"):])
-    elif not os.path.isabs(os.path.expanduser(value)):
+    value = expand_workspace_alias(workspace, value)
+    if not os.path.isabs(os.path.expanduser(value)):
         if workspace:
             value = os.path.join(canonical_root(workspace), value)
         elif len(roots) == 1:
@@ -433,7 +429,7 @@ def _resolve(roots, selector, *, workspace, allow_missing):
         try:
             if not _has_directory_fds() and _raw_path_has_link(value, root.path, Path(root.path)):
                 continue
-            return FilesystemResource.resolve(root, value, allow_missing=allow_missing)
+            return FilesystemResource.observe_path(root, value, allow_missing=allow_missing)
         except (ValueError, OSError, RuntimeError):
             continue
     boundary = "the workspace" if workspace else "the sealed roots"

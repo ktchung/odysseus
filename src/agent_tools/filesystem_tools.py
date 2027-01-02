@@ -1733,14 +1733,21 @@ class GrepTool:
         return {"output": _truncate(out), "exit_code": 0}
 
 class GetWorkspaceTool:
-    """Report the active workspace and the starting directory for native tools."""
+    """Report the active workspace alias without exposing the host path."""
+
     async def execute(self, content: str, ctx: dict) -> dict:
         from src.tool_execution import get_active_workspace
         ws = get_active_workspace()
         if ws:
             return {
-                "output": "/workspace\n(Workspace tools start here and follow the active "
-                          "filesystem and containment policy.)",
+                "output": (
+                    "/workspace\n"
+                    "This is a file-tool alias for the currently selected folder. "
+                    "Use relative paths for files and shell commands from the workspace root. "
+                    "Shell pwd may show the same folder under a different path. "
+                    "Do not infer a symlink or run commands just to reconcile the paths. "
+                    "The workspace scopes file tools and does not guarantee shell isolation."
+                ),
                 "exit_code": 0,
             }
         return {
